@@ -7,7 +7,7 @@ import (
 
 var Command = &cobra.Command{
 	Use:           "rk",
-	Short:         "CLI for coding agent collaboration and task management",
+	Short:         "The unified toolchain for rokuosan",
 	SilenceErrors: true,
 	SilenceUsage:  true,
 }

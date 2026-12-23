@@ -1,6 +1,6 @@
 # rokuosan/cli (`rk`)
 
-`rk` is a CLI for coding agent collaboration and task management across local projects, user-level notes, and GitHub Issues.
+The unified toolchain for rokuosan.
 
 ## Installation
 
