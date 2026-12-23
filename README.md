@@ -8,6 +8,17 @@ The unified toolchain for rokuosan.
 go install github.com/rokuosan/rokuosan/cmd/rk@latest
 ```
 
+## Global Behavior & Flags
+
+`rk` automatically adapts its output and logging format based on whether the output stream is a terminal (TTY):
+
+- **Interactive (TTY)**: human-readable text output (`stdout`) and text logs (`stderr`)
+- **Non-interactive (non-TTY, e.g., pipes, scripts, coding agents)**: JSON output (`stdout`) and structured JSON logs (`stderr`)
+
+Global flags on `rk`:
+
+- `-v, --verbose`: enable verbose debug logging (`slog.LevelDebug`)
+
 ## Subcommands
 
 ### `rk setup-localproject`
@@ -17,6 +28,11 @@ Creates `<repoRoot>/.rokuosan` and adds `.rokuosan/` to `.git/info/exclude` if i
 ```sh
 rk setup-localproject
 ```
+
+Flags:
+
+- `--json`: force output in JSON format (default when stdout is not a TTY)
+- `--text`: force output in human-readable text format (default when stdout is a TTY)
 
 ### `rk task`
 
@@ -30,7 +46,8 @@ Manage tasks across three scopes:
 
 - `-s, --scope <project|user|github>`: select task scope (or shorthand `--project`, `--user`, `--github`)
 - `-R, --repo <owner/repo|url>`: target GitHub repository when using `github` scope
-- `--json`: output JSON for scripts and coding agents
+- `--json`: force output in JSON format (default when stdout is not a TTY)
+- `--text`: force output in human-readable text format (default when stdout is a TTY)
 
 #### Examples
 

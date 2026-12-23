@@ -53,17 +53,17 @@ func TestTaskCLIProjectAndUserFlow(t *testing.T) {
 	repoDir := initTestRepo(t)
 	env := taskEnv{git: gitw.New(repoDir)}
 
-	// Empty list with --json outputs [].
-	out, err := runTaskCLI(t, env, "", "list", "--json")
+	// Empty list in non-TTY (*bytes.Buffer) defaults to JSON output ([]).
+	out, err := runTaskCLI(t, env, "", "list")
 	if err != nil {
-		t.Fatalf("list --json failed: %v", err)
+		t.Fatalf("list failed: %v", err)
 	}
 	if strings.TrimSpace(out) != "[]" {
 		t.Fatalf("expected [], got %q", out)
 	}
 
-	// Create project task with positional title and stdin body.
-	out, err = runTaskCLI(t, env, "Body from stdin\n", "new", "First task", "--body-file", "-", "-l", "cli,agent", "-a", "alice", "--json")
+	// Create project task with positional title and stdin body (auto-JSON in non-TTY).
+	out, err = runTaskCLI(t, env, "Body from stdin\n", "new", "First task", "--body-file", "-", "-l", "cli,agent", "-a", "alice")
 	if err != nil {
 		t.Fatalf("new failed: %v", err)
 	}
@@ -105,12 +105,17 @@ func TestTaskCLIProjectAndUserFlow(t *testing.T) {
 	if _, err := runTaskCLI(t, env, "", "start", "1"); err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
-	out, err = runTaskCLI(t, env, "", "show", "#1")
+	out, err = runTaskCLI(t, env, "", "show", "#1", "--text")
 	if err != nil {
 		t.Fatalf("show failed: %v", err)
 	}
 	if !strings.Contains(out, "Status:   in_progress") {
 		t.Fatalf("expected in_progress in show output, got:\n%s", out)
+	}
+
+	// Conflicting --json and --text flags should error.
+	if _, err := runTaskCLI(t, env, "", "list", "--json", "--text"); err == nil {
+		t.Fatalf("expected error for conflicting --json and --text flags")
 	}
 
 	if _, err := runTaskCLI(t, env, "", "close", "1"); err != nil {
@@ -261,7 +266,7 @@ func TestTaskCLIGitHubScope(t *testing.T) {
 		t.Fatalf("unexpected created task: %+v", created)
 	}
 
-	out, err = runTaskCLI(t, env, "", "start", "7", "-s", "gh", "-R", "rokuosan/cli")
+	out, err = runTaskCLI(t, env, "", "start", "7", "-s", "gh", "-R", "rokuosan/cli", "--text")
 	if err != nil {
 		t.Fatalf("github start failed: %v", err)
 	}
@@ -269,7 +274,7 @@ func TestTaskCLIGitHubScope(t *testing.T) {
 		t.Fatalf("unexpected start output: %q", out)
 	}
 
-	out, err = runTaskCLI(t, env, "", "close", "7", "-s", "gh", "-R", "rokuosan/cli")
+	out, err = runTaskCLI(t, env, "", "close", "7", "-s", "gh", "-R", "rokuosan/cli", "--text")
 	if err != nil {
 		t.Fatalf("github close failed: %v", err)
 	}
@@ -277,7 +282,7 @@ func TestTaskCLIGitHubScope(t *testing.T) {
 		t.Fatalf("unexpected close output: %q", out)
 	}
 
-	out, err = runTaskCLI(t, env, "", "reopen", "7", "-s", "gh", "-R", "rokuosan/cli")
+	out, err = runTaskCLI(t, env, "", "reopen", "7", "-s", "gh", "-R", "rokuosan/cli", "--text")
 	if err != nil {
 		t.Fatalf("github reopen failed: %v", err)
 	}
