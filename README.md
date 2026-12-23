@@ -56,6 +56,7 @@ Manage tasks across three scopes:
 rk task new "Implement auth middleware" -l backend,auth -a alice
 rk task new --user --title "Review team guidelines"
 rk task new --github --repo owner/repo "Fix pagination bug" --body-file - < notes.md
+rk task new -e                      # Open $EDITOR to write title and body (also automatic in interactive TTY without title)
 
 # List tasks
 rk task list
@@ -67,7 +68,16 @@ rk task list --all-scopes
 rk task show 1
 rk task start 1
 rk task update 1 --title "Implement JWT auth middleware" --label security
+rk task update 1 -e                 # Open $EDITOR pre-populated with existing title and body
 rk task close 1
 rk task reopen 1
 rk task delete 1
 ```
+
+#### Editor Support (`$EDITOR`)
+
+`rk task new` and `rk task update` support editing the task title and Markdown body in your editor (similar to `git commit`):
+
+- Pass `-e` / `--editor` to open the editor explicitly (pre-populated with any supplied `--title` / `--body` or existing task content when updating).
+- In an interactive terminal (TTY), running `rk task new` without a title or `rk task update <id>` without update flags opens the editor automatically.
+- Editor resolution order: `RK_EDITOR`, `VISUAL`, `EDITOR`, falling back to `vi`.

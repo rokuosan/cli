@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/rokuosan/rokuosan/pkg/gitw"
 	"github.com/rokuosan/rokuosan/pkg/task"
+	"github.com/spf13/cobra"
 )
 
 func initTestRepo(t *testing.T) string {
@@ -292,5 +295,167 @@ func TestTaskCLIGitHubScope(t *testing.T) {
 
 	if _, err := runTaskCLI(t, env, "", "delete", "7", "--github", "-R", "rokuosan/cli"); err == nil {
 		t.Fatalf("expected error when deleting GitHub issue")
+	}
+}
+
+func TestTaskCLIEditorSupport(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repoDir := initTestRepo(t)
+
+	// 1. Non-interactive `rk task new` without title or -e fails without opening editor.
+	editorCalled := false
+	envNonInteractive := taskEnv{
+		git:           gitw.New(repoDir),
+		isInteractive: func(*cobra.Command) bool { return false },
+		editor: func(context.Context, string) (string, error) {
+			editorCalled = true
+			return "", nil
+		},
+	}
+	if _, err := runTaskCLI(t, envNonInteractive, "", "new"); err == nil {
+		t.Fatalf("expected error in non-interactive mode without title or -e")
+	}
+	if editorCalled {
+		t.Fatalf("editor should not be called in non-interactive mode without -e")
+	}
+
+	// 2. Interactive `rk task new` without args opens editor and creates task with markdown body.
+	var capturedInitial string
+	envInteractive := taskEnv{
+		git:           gitw.New(repoDir),
+		isInteractive: func(*cobra.Command) bool { return true },
+		editor: func(_ context.Context, initial string) (string, error) {
+			capturedInitial = initial
+			return "Interactive Title\n\n## Details\nLine 1\n\nLine 2\n\n" + editorCutLine + "\n# ignored\n", nil
+		},
+	}
+	out, err := runTaskCLI(t, envInteractive, "", "new", "--json")
+	if err != nil {
+		t.Fatalf("interactive new failed: %v", err)
+	}
+	if !strings.HasPrefix(capturedInitial, "\n\n"+editorCutLine) {
+		t.Fatalf("expected empty template starting with \\n\\n<cutLine>, got:\n%q", capturedInitial)
+	}
+	var created task.Task
+	if err := json.Unmarshal([]byte(out), &created); err != nil {
+		t.Fatalf("unmarshal created task: %v", err)
+	}
+	if created.Title != "Interactive Title" || created.Body != "## Details\nLine 1\n\nLine 2" {
+		t.Fatalf("unexpected created task: %+v", created)
+	}
+
+	// 3. `rk task new -e` with pre-populated title and body passes them into the template.
+	var prepopInitial string
+	envWithPrepop := taskEnv{
+		git:           gitw.New(repoDir),
+		isInteractive: func(*cobra.Command) bool { return false },
+		editor: func(_ context.Context, initial string) (string, error) {
+			prepopInitial = initial
+			return strings.Replace(initial, "Draft", "Final", 1), nil
+		},
+	}
+	out, err = runTaskCLI(t, envWithPrepop, "", "new", "Draft Title", "--body", "Draft body", "-e", "--json")
+	if err != nil {
+		t.Fatalf("new -e failed: %v", err)
+	}
+	if !strings.HasPrefix(prepopInitial, "Draft Title\n\nDraft body\n\n"+editorCutLine) {
+		t.Fatalf("expected pre-populated template, got:\n%q", prepopInitial)
+	}
+	var created2 task.Task
+	if err := json.Unmarshal([]byte(out), &created2); err != nil {
+		t.Fatalf("unmarshal created2: %v", err)
+	}
+	if created2.Title != "Final Title" || created2.Body != "Draft body" {
+		t.Fatalf("unexpected created2: %+v", created2)
+	}
+
+	// 4. `rk task new -e` aborts when editor returns empty title.
+	envAbort := taskEnv{
+		git:           gitw.New(repoDir),
+		isInteractive: func(*cobra.Command) bool { return false },
+		editor: func(_ context.Context, initial string) (string, error) {
+			return initial, nil
+		},
+	}
+	if _, err := runTaskCLI(t, envAbort, "", "new", "-e"); err == nil {
+		t.Fatalf("expected abort error when editor returns empty title")
+	}
+
+	// 5. `rk task update 1 --editor` loads existing title & body and saves edits.
+	var updateInitial string
+	envUpdate := taskEnv{
+		git:           gitw.New(repoDir),
+		isInteractive: func(*cobra.Command) bool { return false },
+		editor: func(_ context.Context, initial string) (string, error) {
+			updateInitial = initial
+			return "Updated Interactive Title\n\nUpdated body\n", nil
+		},
+	}
+	out, err = runTaskCLI(t, envUpdate, "", "update", "1", "--editor", "--json")
+	if err != nil {
+		t.Fatalf("update --editor failed: %v", err)
+	}
+	if !strings.HasPrefix(updateInitial, "Interactive Title\n\n## Details\nLine 1\n\nLine 2\n\n"+editorCutLine) {
+		t.Fatalf("expected existing task in update template, got:\n%q", updateInitial)
+	}
+	var updated task.Task
+	if err := json.Unmarshal([]byte(out), &updated); err != nil {
+		t.Fatalf("unmarshal updated: %v", err)
+	}
+	if updated.Title != "Updated Interactive Title" || updated.Body != "Updated body" {
+		t.Fatalf("unexpected updated task: %+v", updated)
+	}
+
+	// 6. Interactive `rk task update 1` without flags opens editor automatically.
+	out, err = runTaskCLI(t, taskEnv{
+		git:           gitw.New(repoDir),
+		isInteractive: func(*cobra.Command) bool { return true },
+		editor: func(_ context.Context, initial string) (string, error) {
+			return "Auto Interactive Update\n\nNew body\n", nil
+		},
+	}, "", "update", "1", "--json")
+	if err != nil {
+		t.Fatalf("interactive update failed: %v", err)
+	}
+	if err := json.Unmarshal([]byte(out), &updated); err != nil {
+		t.Fatalf("unmarshal interactive updated: %v", err)
+	}
+	if updated.Title != "Auto Interactive Update" || updated.Body != "New body" {
+		t.Fatalf("unexpected interactive updated task: %+v", updated)
+	}
+}
+
+func TestTaskCLIRealSubprocessEditor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script test")
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repoDir := initTestRepo(t)
+
+	scriptPath := filepath.Join(t.TempDir(), "fake-editor.sh")
+	script := `#!/bin/sh
+set -eu
+file="$1"
+printf 'Subprocess Title\n\nSubprocess body\n' > "$file"
+`
+	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake editor: %v", err)
+	}
+	t.Setenv("RK_EDITOR", scriptPath)
+
+	env := taskEnv{git: gitw.New(repoDir)}
+	out, err := runTaskCLI(t, env, "", "new", "-e", "--json")
+	if err != nil {
+		t.Fatalf("new -e with RK_EDITOR failed: %v", err)
+	}
+	var created task.Task
+	if err := json.Unmarshal([]byte(out), &created); err != nil {
+		t.Fatalf("unmarshal created: %v", err)
+	}
+	if created.Title != "Subprocess Title" || created.Body != "Subprocess body" {
+		t.Fatalf("unexpected created task: %+v", created)
 	}
 }

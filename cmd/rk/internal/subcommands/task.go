@@ -18,8 +18,24 @@ import (
 )
 
 type taskEnv struct {
-	git      *gitw.Client
-	ghClient *api.RESTClient
+	git           *gitw.Client
+	ghClient      *api.RESTClient
+	editor        editorFunc
+	isInteractive func(cmd *cobra.Command) bool
+}
+
+func (env taskEnv) checkInteractive(cmd *cobra.Command) bool {
+	if env.isInteractive != nil {
+		return env.isInteractive(cmd)
+	}
+	return defaultIsInteractive(cmd)
+}
+
+func (env taskEnv) runEditor(cmd *cobra.Command, initialContent string) (string, error) {
+	if env.editor != nil {
+		return env.editor(cmd.Context(), initialContent)
+	}
+	return openEditor(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), initialContent)
 }
 
 type taskGlobalFlags struct {
@@ -133,11 +149,12 @@ func (env taskEnv) openStore(ctx context.Context, scope task.Scope, repoFlag str
 
 func newTaskNewCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 	var (
-		title    string
-		body     string
-		bodyFile string
-		labels   []string
-		assignee string
+		title     string
+		body      string
+		bodyFile  string
+		labels    []string
+		assignee  string
+		useEditor bool
 	)
 
 	cmd := &cobra.Command{
@@ -156,9 +173,6 @@ func newTaskNewCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 				}
 				title = args[0]
 			}
-			if strings.TrimSpace(title) == "" {
-				return fmt.Errorf("task title is required (pass as argument or --title)")
-			}
 
 			resolvedBody, err := readBodyFlags(cmd, body, bodyFile)
 			if err != nil {
@@ -169,6 +183,30 @@ func newTaskNewCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
+			openInEditor := useEditor
+			if !openInEditor && strings.TrimSpace(title) == "" {
+				if env.checkInteractive(cmd) {
+					openInEditor = true
+				} else {
+					return fmt.Errorf("task title is required (pass as argument, --title, or --editor)")
+				}
+			}
+
+			if openInEditor {
+				initial := formatEditorTemplate(title, resolvedBody, scope)
+				edited, err := env.runEditor(cmd, initial)
+				if err != nil {
+					return err
+				}
+				parsedTitle, parsedBody, err := parseEditorContent(edited)
+				if err != nil {
+					return err
+				}
+				title = parsedTitle
+				resolvedBody = parsedBody
+			}
+
 			log := logger.FromContext(cmd.Context())
 			log.Debug("Resolved task scope", "scope", scope)
 			store, err := env.openStore(cmd.Context(), scope, gf.repo)
@@ -201,6 +239,7 @@ func newTaskNewCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 	f.StringVar(&bodyFile, "body-file", "", "Read task body from file (or - for stdin)")
 	f.StringSliceVarP(&labels, "label", "l", nil, "Labels to attach to the task")
 	f.StringVarP(&assignee, "assignee", "a", "", "Assignee for the task")
+	f.BoolVarP(&useEditor, "editor", "e", false, "Open $EDITOR to write task title and body")
 
 	return cmd
 }
@@ -352,6 +391,7 @@ func newTaskUpdateCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 		statusFlag string
 		labels     []string
 		assignee   string
+		useEditor  bool
 	)
 
 	cmd := &cobra.Command{
@@ -397,7 +437,8 @@ func newTaskUpdateCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 				anyChanged = true
 			}
 
-			if !anyChanged {
+			openInEditor := useEditor || (!anyChanged && env.checkInteractive(cmd))
+			if !anyChanged && !openInEditor {
 				return fmt.Errorf("no fields specified to update")
 			}
 
@@ -410,6 +451,32 @@ func newTaskUpdateCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 			store, err := env.openStore(cmd.Context(), scope, gf.repo)
 			if err != nil {
 				return err
+			}
+
+			if openInEditor {
+				current, err := store.Get(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				initTitle := current.Title
+				if f.Changed("title") {
+					initTitle = title
+				}
+				initBody := current.Body
+				if in.Body != nil {
+					initBody = *in.Body
+				}
+				initial := formatEditorTemplate(initTitle, initBody, scope)
+				edited, err := env.runEditor(cmd, initial)
+				if err != nil {
+					return err
+				}
+				editedTitle, editedBody, err := parseEditorContent(edited)
+				if err != nil {
+					return err
+				}
+				in.Title = &editedTitle
+				in.Body = &editedBody
 			}
 
 			updated, err := store.Update(cmd.Context(), args[0], in)
@@ -432,6 +499,7 @@ func newTaskUpdateCommand(env taskEnv, gf *taskGlobalFlags) *cobra.Command {
 	f.StringVar(&statusFlag, "status", "", "New status: open, in_progress, or closed")
 	f.StringSliceVarP(&labels, "label", "l", nil, "Replace task labels")
 	f.StringVarP(&assignee, "assignee", "a", "", "New assignee")
+	f.BoolVarP(&useEditor, "editor", "e", false, "Open $EDITOR to edit task title and body")
 
 	return cmd
 }
