@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rokuosan/rokuosan/cmd/rk/internal/gitw"
+	"github.com/rokuosan/rokuosan/pkg/gitw"
 )
 
 const dirName = ".rokuosan"

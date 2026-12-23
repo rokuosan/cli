@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rokuosan/rokuosan/cmd/rk/internal/gitw"
+	"github.com/rokuosan/rokuosan/pkg/gitw"
 )
 
 func initTestRepo(t *testing.T) string {

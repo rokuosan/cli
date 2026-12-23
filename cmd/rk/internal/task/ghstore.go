@@ -16,7 +16,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/repository"
-	"github.com/rokuosan/rokuosan/cmd/rk/internal/gitw"
+	"github.com/rokuosan/rokuosan/pkg/gitw"
 )
 
 const inProgressLabel = "in-progress"

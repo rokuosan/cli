@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
-	"github.com/rokuosan/rokuosan/cmd/rk/internal/gitw"
+	"github.com/rokuosan/rokuosan/pkg/gitw"
 )
 
 func initTestRepo(t *testing.T) string {
