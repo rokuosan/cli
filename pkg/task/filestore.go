@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rokuosan/rokuosan/cmd/rk/internal/localproject"
 	"github.com/rokuosan/rokuosan/pkg/gitw"
+	"github.com/rokuosan/rokuosan/pkg/localproject"
 )
 
 const tasksFileName = "tasks.json"

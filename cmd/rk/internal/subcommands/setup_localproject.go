@@ -3,8 +3,8 @@ package subcommands
 import (
 	"fmt"
 
-	"github.com/rokuosan/rokuosan/cmd/rk/internal/localproject"
 	"github.com/rokuosan/rokuosan/cmd/rk/internal/logger"
+	"github.com/rokuosan/rokuosan/pkg/localproject"
 	"github.com/spf13/cobra"
 )
 
